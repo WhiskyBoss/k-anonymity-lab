@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>K-匿名實驗室 K-Anonymity Lab</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Noto Sans TC","PingFang TC",sans-serif;background:#0f172a;color:#e2e8f0;line-height:1.55}
+header{padding:28px 18px 10px;max-width:1080px;margin:auto}h1{margin:0;font-size:clamp(26px,6vw,42px)}h1 span{color:#38bdf8}.sub{color:#94a3b8;max-width:760px}
+main{max-width:1080px;margin:auto;padding:14px 18px 30px;display:grid;gap:16px}
+.card{background:#1e293b;border:1px solid #334155;border-radius:16px;padding:18px;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+.card h2{margin:0 0 10px;font-size:20px}.card h3{margin:16px 0 6px;font-size:16px;color:#7dd3fc}
+.banner{background:#082f49;border:1px solid #0369a1;border-radius:12px;padding:12px 14px;color:#bae6fd}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+label{font-size:13px;color:#cbd5e1;display:grid;gap:4px}input[type=range]{width:100%;accent-color:#38bdf8}
+select,input[type=number]{background:#0f172a;color:#e2e8f0;border:1px solid #475569;border-radius:8px;padding:8px;width:100%}
+button{background:#0284c7;color:#fff;border:0;border-radius:10px;padding:11px 18px;font-size:15px;cursor:pointer;font-weight:700}
+button:hover{background:#0369a1}button.alt{background:#334155}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+.stat{background:#0f172a;border:1px solid #334155;border-radius:12px;padding:12px}.stat b{display:block;font-size:24px;color:#38bdf8}.stat span{font-size:12px;color:#94a3b8}
+.stat.good b{color:#4ade80}.stat.bad b{color:#f87171}
+table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:7px 8px;border-bottom:1px solid #334155;text-align:left;word-break:break-word}th{color:#7dd3fc}
+.scroll{overflow-x:auto}canvas{width:100%;height:auto;background:#0f172a;border:1px solid #334155;border-radius:12px}
+.pill{display:inline-block;padding:2px 9px;border-radius:99px;font-size:12px;background:#334155}.pill.ok{background:#14532d;color:#bbf7d0}.pill.no{background:#7f1d1d;color:#fecaca}
+.note{color:#94a3b8;font-size:13px}footer{max-width:1080px;margin:auto;padding:0 18px 36px;color:#94a3b8;font-size:13px}
+code{background:#0f172a;padding:1px 6px;border-radius:6px;color:#fbbf24}
+@media(max-width:560px){.card{padding:14px}th,td{padding:6px 5px;font-size:12px}}
+</style>
+</head>
+<body>
+<header>
+<h1>🛡️ K-匿名實驗室 <span>K-Anonymity Lab</span></h1>
+<p class="sub">在泛化格（generalization lattice）上搜尋同時滿足 <b>k-匿名</b>、<b>l-多樣性</b> 與 <b>t-接近性</b> 的最低資訊損失方案，並量化隱私與可用性的取捨。</p>
+</header>
+<main>
+<div class="banner">🔒 <b>本機-only：</b>所有資料皆為瀏覽器內產生的範例合成資料，運算完全在本機進行，<b>不上傳、不追蹤、不連線</b>。請勿把真實個資貼進任何網站做匿名化——本頁僅為教學模型。</div>
+
+<section class="card">
+<h2>1️⃣ 資料與隱私需求</h2>
+<p class="note">範例資料（教學模型）：準識別符 QI = 年齡、郵遞區號、性別；敏感屬性 = 疾病。泛化階層：年齡 精確→10歲區間→20歲區間→*；郵遞區號 精確→前2碼→前1碼→*；性別 精確→*。格中共 4×4×2 = 32 個節點。</p>
+<div class="grid">
+<label>資料筆數 n <span id="v-n"></span><input type="range" id="in-n" min="40" max="400" step="20" value="160"></label>
+<label>隨機種子 seed<input type="number" id="in-seed" value="42"></label>
+<label>k（每組至少 k 人）<span id="v-k"></span><input type="range" id="in-k" min="2" max="20" step="1" value="5"></label>
+<label>l（每組至少 l 種疾病）<span id="v-l"></span><input type="range" id="in-l" min="1" max="4" step="1" value="2"></label>
+<label>t（分布距離上限）<span id="v-t"></span><input type="range" id="in-t" min="0.05" max="0.8" step="0.05" value="0.35"></label>
+<label>允許抑制比例上限<span id="v-sup"></span><input type="range" id="in-sup" min="0" max="0.3" step="0.02" value="0.1"></label>
+</div>
+<p><button id="btn-search">🔍 搜尋泛化格（找最低損失可行解）</button> <button class="alt" id="btn-regen">重新產生資料</button></p>
+<div class="stats" id="stats"></div>
+<p id="verdict"></p>
+</section>
+
+<section class="card">
+<h2>2️⃣ 泛化格地圖</h2>
+<p class="note">每個節點 = 一組泛化層級（年齡, 郵遞, 性別）；縱軸 = 總泛化高度。綠色 = 滿足 k/l/t 與抑制上限；紅圈 = 最佳解；灰色 = 不可行。注意單調性：往上泛化只會讓組變大（k、l 變好），但資訊損失增加。</p>
+<canvas id="lattice" width="960" height="420"></canvas>
+<p class="note" id="lattice-info"></p>
+</section>
+
+<section class="card">
+<h2>3️⃣ 手動探索泛化層級</h2>
+<div class="grid">
+<label>年齡層級 <span id="v-la"></span><input type="range" id="in-la" min="0" max="3" step="1" value="1"></label>
+<label>郵遞層級 <span id="v-lz"></span><input type="range" id="in-lz" min="0" max="3" step="1" value="1"></label>
+<label>性別層級 <span id="v-lg"></span><input type="range" id="in-lg" min="0" max="1" step="1" value="0"></label>
+</div>
+<div class="stats" id="manual-stats"></div>
+<h3>等價類（equivalence classes，前 12 組）</h3>
+<div class="scroll"><table><thead><tr><th>QI 組合</th><th>人數</th><th>疾病種類 (l)</th><th>t 距離</th><th>疾病分布</th></tr></thead><tbody id="classes-body"></tbody></table></div>
+<h3>原始 vs 泛化後（前 8 筆範例）</h3>
+<div class="scroll"><table><thead><tr><th>#</th><th>原始</th><th>泛化後</th><th>疾病（敏感）</th></tr></thead><tbody id="sample-body"></tbody></table></div>
+</section>
+
+<section class="card">
+<h2>📐 指標怎麼算（教學模型）</h2>
+<ul>
+<li><b>k-匿名</b>：每個等價類至少 k 人；攻擊者鎖定某人時，猜中機率 ≤ 1/k（檢察官風險 prosecutor risk）。小於 k 的組可「抑制」（整組刪除），但要付出資料損失。</li>
+<li><b>l-多樣性</b>：每組敏感屬性至少 l 種不同值，避免「組內全是同一種病」的同質性攻擊；本頁另顯示熵 l-多樣性 exp(H)。</li>
+<li><b>t-接近性</b>：每組敏感分布與全體分布的距離 ≤ t。本頁對類別屬性用全變異距離 TVD = ½Σ|p−q|（類別 EMD 的常用形式，示意）。</li>
+<li><b>資訊損失</b>：正規化確定性懲罰 NCP 的簡化版 = 各屬性（層級/最高層級）的平均，再加上抑制比例；另顯示可辨識度 DM = Σ|組|²（越小越保留結構）。</li>
+<li><b>搜尋</b>：完整枚舉 32 個格節點（真實資料屬性多時格會爆炸，需 Incognito / Mondrian 等演算法剪枝——本頁規模為教學示意）。</li>
+</ul>
+<p class="note">⚠️ k/l/t 不是萬靈丹：背景知識攻擊、偏斜攻擊、組合多份釋出資料仍可能再識別。真實釋出需專家評估與法規遵循（如個資法、GDPR）。</p>
+</section>
+</main>
+<footer>
+<p><b>免責聲明 Disclaimer：</b>本網站為非營利教育用途之教學模型，資料為範例合成資料，指標計算為簡化示意，不構成隱私合規、法律或資安建議。所有運算僅在本機瀏覽器執行，不上傳任何資料。</p>
+</footer>
+<script>
+(function(){
+'use strict';
+function mulberry32(seed){var a=seed>>>0;return function(){a|=0;a=a+0x6D2B79F5|0;var t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+var DISEASES=['感冒','高血壓','糖尿病','氣喘','胃炎','關節炎'];
+var ZIPS=['100','103','104','106','110','220','231','300','400','404','500','600','700','800','900','970'];
+var MAX_LEVELS={age:3,zip:3,gender:1};
+function generateDataset(n,seed){
+  var rnd=mulberry32(seed==null?42:seed),out=[];
+  for(var i=0;i<n;i++){
+    var age=18+Math.floor(rnd()*62);
+    var zip=ZIPS[Math.floor(rnd()*ZIPS.length)];
+    var gender=rnd()<0.5?'F':'M';
+    // 疾病與年齡弱相關，其餘大致獨立（教學模型）
+    var r=rnd(),d;
+    if(age>=55&&r<0.30)d=rnd()<0.55?'高血壓':'糖尿病';
+    else if(age<30&&r<0.25)d=rnd()<0.6?'感冒':'氣喘';
+    else d=DISEASES[Math.floor(rnd()*DISEASES.length)];
+    out.push({age:age,zip:zip,gender:gender,disease:d});
+  }
+  return out;
+}
+function generalizeValue(attr,val,level){
+  if(level<=0)return String(val);
+  if(attr==='age'){
+    if(level>=3)return '*';
+    var w=level===1?10:20,lo=Math.floor(val/w)*w;
+    return lo+'–'+(lo+w-1);
+  }
+  if(attr==='zip'){
+    if(level>=3)return '*';
+    if(level===1)return String(val).slice(0,2)+'*';
+    return String(val).slice(0,1)+'**';
+  }
+  if(attr==='gender')return '*';
+  return String(val);
+}
+function generalizeRecord(rec,levels){
+  return {age:generalizeValue('age',rec.age,levels.age),
+          zip:generalizeValue('zip',rec.zip,levels.zip),
+          gender:generalizeValue('gender',rec.gender,levels.gender),
+          disease:rec.disease};
+}
+function classKey(g){return g.age+'|'+g.zip+'|'+g.gender;}
+function equivalenceClasses(records,levels){
+  var map={},order=[];
+  records.forEach(function(rec){
+    var g=generalizeRecord(rec,levels),key=classKey(g);
+    if(!map[key]){map[key]={key:key,qi:g,records:[]};order.push(key);}
+    map[key].records.push(rec);
+  });
+  return order.map(function(k){return map[k];});
+}
+function distribution(records){
+  var c={},n=records.length;
+  records.forEach(function(r){c[r.disease]=(c[r.disease]||0)+1;});
+  var p={};Object.keys(c).forEach(function(k){p[k]=c[k]/n;});
+  return p;
+}
+function tvd(p,q){
+  var keys={},s=0;
+  Object.keys(p).forEach(function(k){keys[k]=1;});Object.keys(q).forEach(function(k){keys[k]=1;});
+  Object.keys(keys).forEach(function(k){s+=Math.abs((p[k]||0)-(q[k]||0));});
+  return s/2;
+}
+function entropyOfDist(p){var h=0;Object.keys(p).forEach(function(k){if(p[k]>0)h-=p[k]*Math.log(p[k])/Math.LN2;});return h;}
+function informationLoss(levels,suppressedFrac){
+  var base=(levels.age/MAX_LEVELS.age+levels.zip/MAX_LEVELS.zip+levels.gender/MAX_LEVELS.gender)/3;
+  return base+(suppressedFrac||0);
+}
+// 評估一組層級：先抑制人數<k 的組，再在保留組上算 k/l/t
+function evaluate(records,levels,opts){
+  opts=opts||{};var kReq=opts.k||1;
+  var classes=equivalenceClasses(records,levels);
+  var globalDist=distribution(records);
+  var kept=[],suppressed=0;
+  classes.forEach(function(c){if(c.records.length>=kReq)kept.push(c);else suppressed+=c.records.length;});
+  var supFrac=records.length?suppressed/records.length:0;
+  var minSize=Infinity,minDistinct=Infinity,maxT=0,minEntL=Infinity,dm=0;
+  kept.forEach(function(c){
+    var dist=distribution(c.records),distinct=Object.keys(dist).length;
+    minSize=Math.min(minSize,c.records.length);
+    minDistinct=Math.min(minDistinct,distinct);
+    maxT=Math.max(maxT,tvd(dist,globalDist));
+    minEntL=Math.min(minEntL,Math.exp(entropyOfDist(dist)*Math.LN2));
+    dm+=c.records.length*c.records.length;
+  });
+  if(!kept.length){minSize=0;minDistinct=0;maxT=1;minEntL=0;}
+  return {levels:{age:levels.age,zip:levels.zip,gender:levels.gender},
+    numClasses:classes.length,keptClasses:kept.length,classes:kept,allClasses:classes,
+    k:minSize,l:minDistinct,entropyL:minEntL,t:maxT,
+    suppressed:suppressed,suppressedFrac:supFrac,
+    loss:informationLoss(levels,supFrac),
+    baseLoss:informationLoss(levels,0),
+    discernibility:dm,
+    prosecutorRisk:minSize>0?1/minSize:1,
+    height:levels.age+levels.zip+levels.gender};
+}
+function isFeasible(ev,req){
+  return ev.keptClasses>0&&ev.k>=req.k&&ev.l>=req.l&&ev.t<=req.t+1e-12&&ev.suppressedFrac<=req.maxSuppression+1e-12;
+}
+function allLatticeNodes(){
+  var nodes=[];
+  for(var a=0;a<=3;a++)for(var z=0;z<=3;z++)for(var g=0;g<=1;g++)nodes.push({age:a,zip:z,gender:g});
+  return nodes;
+}
+function searchLattice(records,req){
+  req={k:req.k||5,l:req.l||2,t:req.t==null?0.35:req.t,maxSuppression:req.maxSuppression==null?0.1:req.maxSuppression};
+  var results=allLatticeNodes().map(function(lv){
+    var ev=evaluate(records,lv,{k:req.k});
+    ev.feasible=isFeasible(ev,req);
+    return ev;
+  });
+  var feasible=results.filter(function(r){return r.feasible;})
+    .sort(function(x,y){return x.loss-y.loss||x.height-y.height;});
+  return {req:req,nodes:results,feasible:feasible,best:feasible.length?feasible[0]:null};
+}
+
+/* ---------- UI ---------- */
+var state={records:[],lastSearch:null};
+function $(id){return document.getElementById(id);}
+function fmt(x,d){return (Math.round(x*Math.pow(10,d==null?3:d))/Math.pow(10,d==null?3:d)).toString();}
+function readReq(){
+  return {k:+$('in-k').value,l:+$('in-l').value,t:+$('in-t').value,maxSuppression:+$('in-sup').value};
+}
+function syncLabels(){
+  $('v-n').textContent='= '+$('in-n').value;$('v-k').textContent='= '+$('in-k').value;
+  $('v-l').textContent='= '+$('in-l').value;$('v-t').textContent='= '+fmt(+$('in-t').value,2);
+  $('v-sup').textContent='= '+Math.round($('in-sup').value*100)+'%';
+  $('v-la').textContent='= '+$('in-la').value;$('v-lz').textContent='= '+$('in-lz').value;$('v-lg').textContent='= '+$('in-lg').value;
+}
+function statHTML(items){
+  return items.map(function(it){
+    return '<div class="stat '+(it.cls||'')+'"><b>'+it.v+'</b><span>'+it.s+'</span></div>';
+  }).join('');
+}
+function drawLattice(search){
+  var cv=$('lattice');if(!cv)return;
+  var ctx=null;try{ctx=cv.getContext&&cv.getContext('2d');}catch(e){ctx=null;}
+  if(!ctx)return;
+  var W=cv.width,H=cv.height;ctx.clearRect(0,0,W,H);
+  var byHeight={};
+  search.nodes.forEach(function(nd){(byHeight[nd.height]=byHeight[nd.height]||[]).push(nd);});
+  var maxH=7;
+  Object.keys(byHeight).forEach(function(h){
+    var row=byHeight[h],y=H-50-(+h)*(H-100)/maxH;
+    ctx.fillStyle='#64748b';ctx.font='13px system-ui';ctx.fillText('高度 '+h,10,y+4);
+    row.forEach(function(nd,i){
+      var x=110+(W-150)*(row.length===1?0.5:i/(row.length-1||1));
+      nd._x=x;nd._y=y;
+      ctx.beginPath();ctx.arc(x,y,15,0,Math.PI*2);
+      ctx.fillStyle=nd.feasible?'#16a34a':'#334155';ctx.fill();
+      if(search.best&&nd===search.best){ctx.lineWidth=3;ctx.strokeStyle='#f87171';ctx.stroke();}
+      ctx.fillStyle='#e2e8f0';ctx.font='11px system-ui';ctx.textAlign='center';
+      ctx.fillText(nd.levels.age+','+nd.levels.zip+','+nd.levels.gender,x,y+4);ctx.textAlign='left';
+    });
+  });
+}
+function renderManual(){
+  syncLabels();
+  var levels={age:+$('in-la').value,zip:+$('in-lz').value,gender:+$('in-lg').value};
+  var req=readReq();
+  var ev=evaluate(state.records,levels,{k:req.k});
+  var feas=isFeasible(ev,req);
+  $('manual-stats').innerHTML=statHTML([
+    {v:ev.k,s:'實際 k（最小組人數）',cls:ev.k>=req.k?'good':'bad'},
+    {v:ev.l,s:'實際 l（最少疾病種類）',cls:ev.l>=req.l?'good':'bad'},
+    {v:fmt(ev.t,3),s:'實際 t（最大 TVD）',cls:ev.t<=req.t?'good':'bad'},
+    {v:fmt(ev.loss,3),s:'資訊損失（含抑制）'},
+    {v:ev.keptClasses+' / '+ev.numClasses,s:'保留組 / 總組數'},
+    {v:Math.round(ev.suppressedFrac*1000)/10+'%',s:'抑制比例（'+ev.suppressed+' 筆）'},
+    {v:fmt(ev.prosecutorRisk,3),s:'檢察官風險 1/k'},
+    {v:feas?'✅ 可行':'❌ 不可行',s:'對目前 k/l/t 需求',cls:feas?'good':'bad'}
+  ]);
+  var globalDist=distribution(state.records);
+  var sorted=ev.allClasses.slice().sort(function(a,b){return b.records.length-a.records.length;}).slice(0,12);
+  $('classes-body').innerHTML=sorted.map(function(c){
+    var dist=distribution(c.records);
+    var distStr=Object.keys(dist).sort().map(function(d){return d+' '+Math.round(dist[d]*100)+'%';}).join('、');
+    var sup=c.records.length<req.k;
+    return '<tr><td>'+c.qi.age+' / '+c.qi.zip+' / '+c.qi.gender+(sup?' <span class="pill no">抑制</span>':'')+
+      '</td><td>'+c.records.length+'</td><td>'+Object.keys(dist).length+'</td><td>'+fmt(tvd(dist,globalDist),3)+'</td><td>'+distStr+'</td></tr>';
+  }).join('');
+  $('sample-body').innerHTML=state.records.slice(0,8).map(function(r,i){
+    var g=generalizeRecord(r,levels);
+    return '<tr><td>'+(i+1)+'</td><td>'+r.age+' / '+r.zip+' / '+r.gender+'</td><td>'+g.age+' / '+g.zip+' / '+g.gender+'</td><td>'+r.disease+'</td></tr>';
+  }).join('');
+  return ev;
+}
+function runSearch(){
+  syncLabels();
+  var req=readReq();
+  var search=searchLattice(state.records,req);
+  state.lastSearch=search;
+  var b=search.best;
+  if(b){
+    $('stats').innerHTML=statHTML([
+      {v:b.levels.age+','+b.levels.zip+','+b.levels.gender,s:'最佳層級（年齡,郵遞,性別）',cls:'good'},
+      {v:b.k,s:'達成 k（需求 '+req.k+'）',cls:'good'},
+      {v:b.l,s:'達成 l（需求 '+req.l+'）',cls:'good'},
+      {v:fmt(b.t,3),s:'達成 t（上限 '+fmt(req.t,2)+'）',cls:'good'},
+      {v:fmt(b.loss,3),s:'資訊損失（最低）'},
+      {v:search.feasible.length+' / 32',s:'可行節點 / 格節點總數'},
+      {v:Math.round(b.suppressedFrac*1000)/10+'%',s:'抑制比例'},
+      {v:b.discernibility,s:'可辨識度 DM Σ|組|²'}
+    ]);
+    $('verdict').innerHTML='<span class="pill ok">找到可行解</span> 最佳泛化：年齡層級 '+b.levels.age+'、郵遞層級 '+b.levels.zip+'、性別層級 '+b.levels.gender+
+      '，資訊損失 '+fmt(b.loss,3)+'。已同步到下方手動探索區。';
+    $('in-la').value=b.levels.age;$('in-lz').value=b.levels.zip;$('in-lg').value=b.levels.gender;
+  }else{
+    $('stats').innerHTML=statHTML([{v:'無可行解',s:'請放寬 k/l/t 或抑制上限',cls:'bad'},
+      {v:'0 / 32',s:'可行節點'}]);
+    $('verdict').innerHTML='<span class="pill no">無可行解</span> 在目前需求下 32 個節點皆不可行——試著降低 k/l、提高 t 或允許更多抑制。';
+  }
+  $('lattice-info').textContent='搜尋完成：枚舉 32 個節點，'+search.feasible.length+' 個可行'+(b?'，最佳損失 '+fmt(b.loss,3):'')+'。';
+  drawLattice(search);
+  renderManual();
+  return search;
+}
+function regen(){
+  state.records=generateDataset(+$('in-n').value,+$('in-seed').value||42);
+  runSearch();
+}
+['in-n','in-k','in-l','in-t','in-sup'].forEach(function(id){$(id).addEventListener('input',function(){syncLabels();});});
+['in-la','in-lz','in-lg'].forEach(function(id){$(id).addEventListener('input',renderManual);});
+$('btn-search').addEventListener('click',runSearch);
+$('btn-regen').addEventListener('click',regen);
+regen();
+
+window.__app={mulberry32:mulberry32,generateDataset:generateDataset,generalizeValue:generalizeValue,
+  generalizeRecord:generalizeRecord,equivalenceClasses:equivalenceClasses,distribution:distribution,
+  tvd:tvd,entropyOfDist:entropyOfDist,informationLoss:informationLoss,evaluate:evaluate,
+  isFeasible:isFeasible,allLatticeNodes:allLatticeNodes,searchLattice:searchLattice,
+  DISEASES:DISEASES,MAX_LEVELS:MAX_LEVELS,
+  getState:function(){return state;},runSearch:runSearch,renderManual:renderManual};
+})();
+</script>
+</body>
+</html>
